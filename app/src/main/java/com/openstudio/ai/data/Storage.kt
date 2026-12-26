@@ -14,7 +14,7 @@ import java.io.File
 
 class Storage(private val context: Context) {
 
-    private val settingsFile = File(context.filesDir, "app_settings.json")
+    private val settingsFile = File(context.filesDir, "app_settings_v2.json")
     private val chatsFile = File(context.filesDir, "chat_sessions.json")
     private val videosFile = File(context.filesDir, "video_history.json")
 
@@ -33,8 +33,13 @@ class Storage(private val context: Context) {
         return runCatching {
             val j = JSONObject(settingsFile.readText())
             AppSettings(
-                language = AppLanguage.entries.firstOrNull { it.code == j.optString("language") } ?: AppLanguage.ML,
-                chatMode = ChatMode.entries.firstOrNull { it.name == j.optString("chatMode") } ?: ChatMode.CLOUD_FREE,
+                language = AppLanguage.entries.firstOrNull { it.code == j.optString("language") } ?: AppLanguage.EN,
+                chatMode = ChatMode.entries.firstOrNull { it.name == j.optString("chatMode") } ?: ChatMode.ASTRA_BYOK,
+                astraProviderId = j.optString("astraProviderId", "openai"),
+                astraBaseUrl = j.optString("astraBaseUrl", "https://api.openai.com/v1"),
+                astraApiKey = j.optString("astraApiKey", ""),
+                astraModelId = j.optString("astraModelId", "gpt-6.3-astra"),
+                metaApiKey = j.optString("metaApiKey", ""),
                 cloudProviderId = j.optString("cloudProviderId", "openrouter"),
                 cloudBaseUrl = j.optString("cloudBaseUrl", "https://openrouter.ai/api/v1"),
                 cloudApiKey = j.optString("cloudApiKey", ""),
@@ -53,7 +58,8 @@ class Storage(private val context: Context) {
                 localContextSize = j.optInt("localContextSize", 2048),
                 loadedGgufPath = j.optString("loadedGgufPath", ""),
                 comfyWorkflowJson = j.optString("comfyWorkflowJson", Catalog.defaultComfyWorkflowTemplate)
-                    .ifBlank { Catalog.defaultComfyWorkflowTemplate }
+                    .ifBlank { Catalog.defaultComfyWorkflowTemplate },
+                selectedVideoBackendId = j.optString("selectedVideoBackendId", "muse_video_2")
             )
         }.getOrElse {
             AppSettings(comfyWorkflowJson = Catalog.defaultComfyWorkflowTemplate)
@@ -64,6 +70,11 @@ class Storage(private val context: Context) {
         val j = JSONObject().apply {
             put("language", s.language.code)
             put("chatMode", s.chatMode.name)
+            put("astraProviderId", s.astraProviderId)
+            put("astraBaseUrl", s.astraBaseUrl)
+            put("astraApiKey", s.astraApiKey)
+            put("astraModelId", s.astraModelId)
+            put("metaApiKey", s.metaApiKey)
             put("cloudProviderId", s.cloudProviderId)
             put("cloudBaseUrl", s.cloudBaseUrl)
             put("cloudApiKey", s.cloudApiKey)
@@ -82,6 +93,7 @@ class Storage(private val context: Context) {
             put("localContextSize", s.localContextSize)
             put("loadedGgufPath", s.loadedGgufPath)
             put("comfyWorkflowJson", s.comfyWorkflowJson)
+            put("selectedVideoBackendId", s.selectedVideoBackendId)
         }
         runCatching { settingsFile.writeText(j.toString(2)) }
     }
@@ -103,7 +115,6 @@ class Storage(private val context: Context) {
                                     role = MessageRole.entries.firstOrNull { it.name == mo.optString("role") } ?: MessageRole.USER,
                                     content = mo.optString("content", ""),
                                     thinking = mo.optString("thinking", ""),
-                                    imageBase64 = mo.optString("imageBase64", "").ifBlank { null },
                                     modelTag = mo.optString("modelTag", ""),
                                     tokensPerSec = if (mo.has("tokensPerSec")) mo.optDouble("tokensPerSec").toFloat() else null,
                                     timestamp = mo.optLong("timestamp", System.currentTimeMillis())
@@ -138,7 +149,6 @@ class Storage(private val context: Context) {
                         put("role", m.role.name)
                         put("content", m.content)
                         put("thinking", m.thinking)
-                        // Skip persisting massive base64 image payloads to keep history fast & lightweight
                         put("modelTag", m.modelTag)
                         m.tokensPerSec?.let { put("tokensPerSec", it.toDouble()) }
                         put("timestamp", m.timestamp)
@@ -168,9 +178,9 @@ class Storage(private val context: Context) {
                                 backendTitle = o.optString("backendTitle", ""),
                                 localPath = path,
                                 seed = o.optLong("seed", 0L),
-                                width = o.optInt("width", 512),
-                                height = o.optInt("height", 896),
-                                durationSec = o.optDouble("durationSec", 2.0).toFloat(),
+                                width = o.optInt("width", 1280),
+                                height = o.optInt("height", 720),
+                                durationSec = o.optDouble("durationSec", 4.0).toFloat(),
                                 createdAt = o.optLong("createdAt", System.currentTimeMillis())
                             )
                         )

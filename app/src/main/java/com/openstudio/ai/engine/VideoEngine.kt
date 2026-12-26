@@ -38,6 +38,7 @@ data class VideoGenRequest(
     val negativePrompt: String,
     val startImageUri: Uri?,
     val endImageUri: Uri?,
+    val ratioCode: String,
     val width: Int,
     val height: Int,
     val durationSec: Float,
@@ -48,6 +49,7 @@ data class VideoGenRequest(
     val enhancePrompt: Boolean,
     val decoder: String,
     val cameraLora: String,
+    val metaApiKey: String,
     val hfToken: String,
     val comfyUiUrl: String,
     val comfyWorkflowJson: String,
@@ -71,16 +73,130 @@ class VideoEngine(private val context: Context) {
     ): Result<VideoGenerationItem> = withContext(Dispatchers.IO) {
         runCatching {
             when (req.backend) {
+                VideoBackend.MUSE_VIDEO_2 -> generateMetaMuseVideo2(req, outputDir, onStatus)
                 VideoBackend.LTX_2_5 -> generateLtx25(req, outputDir, onStatus)
                 VideoBackend.LTX_2_3 -> generateLtx23(req, outputDir, onStatus)
                 VideoBackend.LTX_2_TURBO -> generateLtx2Turbo(req, outputDir, onStatus)
                 VideoBackend.WAN_2_2_FAST -> generateWan22Fast(req, outputDir, onStatus)
                 VideoBackend.COMFY_UI -> generateComfyUi(req, outputDir, onStatus)
                 VideoBackend.CUSTOM_SPACE -> {
-                    throw IllegalStateException("Use 'Check API' to inspect the custom Space, or open it in browser. Direct API preset supports LTX-2.5, LTX-2.3, LTX-2 Turbo, Wan 2.2 Fast, and ComfyUI.")
+                    throw IllegalStateException("Use 'Check API' to inspect the custom Space, or open it in browser.")
                 }
             }
         }
+    }
+
+    /**
+     * Official Meta Model API integration for Muse Video 2 (muse-video-2.0)
+     * Docs: https://dev.meta.ai/docs/muse-video
+     */
+    private suspend fun generateMetaMuseVideo2(
+        req: VideoGenRequest,
+        outputDir: File,
+        onStatus: (String, String) -> Unit
+    ): VideoGenerationItem {
+        val apiKey = req.metaApiKey.trim()
+        if (apiKey.isEmpty()) {
+            throw IllegalStateException(
+                "Add your Meta Model API Key in Settings → Meta Muse Video 2 (get a key at dev.meta.ai). Or switch to LTX-2.5 for free ZeroGPU generation."
+            )
+        }
+
+        val durationInt = req.durationSec.toInt().coerceIn(4, 30)
+        val validRatios = setOf("16:9", "9:16", "4:3", "3:4", "1:1", "21:9")
+        val ratio = if (req.ratioCode in validRatios) req.ratioCode else "16:9"
+
+        val bodyJson = JSONObject().apply {
+            put("model", "muse-video-2.0")
+            var finalPrompt = req.prompt
+            if (req.startImageUri != null && !finalPrompt.contains("@Image1")) {
+                finalPrompt = "Starting from @Image1: $finalPrompt"
+            }
+            put("prompt", finalPrompt)
+            put("duration", durationInt)
+            put("ratio", ratio)
+            put("resolution", "720p")
+            if (req.startImageUri != null) {
+                onStatus("Encoding reference frame...", "Preparing @Image1 for Muse Video 2")
+                val dataUri = uriToJpegDataUri(req.startImageUri, maxDim = 1280, quality = 88)
+                put("reference_images", JSONArray().apply {
+                    put(JSONObject().apply { put("image_url", dataUri) })
+                })
+            }
+        }
+
+        val base = "https://api.meta.ai/v1"
+        onStatus("Submitting to Meta Muse Video 2...", "Model: muse-video-2.0 · ${durationInt}s · $ratio · 720p")
+        val createReq = Request.Builder()
+            .url("$base/videos")
+            .header("Authorization", "Bearer $apiKey")
+            .header("Content-Type", "application/json")
+            .post(bodyJson.toString().toRequestBody(jsonMedia))
+            .build()
+
+        val videoId = client.newCall(createReq).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                val msg = runCatching { JSONObject(raw).optJSONObject("error")?.optString("message") }
+                    .getOrNull().orEmpty().ifBlank { raw.take(300) }
+                throw IllegalStateException("Meta API HTTP ${resp.code}: $msg")
+            }
+            JSONObject(raw).optString("id")
+                .ifBlank { throw IllegalStateException("Meta API did not return a video job id.") }
+        }
+
+        // Poll every 12 seconds up to ~8 minutes
+        repeat(40) { idx ->
+            onStatus("Rendering on Meta Muse Video 2...", "Job $videoId · polling status (${idx * 12}s)")
+            delay(12_000)
+            val pollReq = Request.Builder()
+                .url("$base/videos/$videoId")
+                .header("Authorization", "Bearer $apiKey")
+                .get()
+                .build()
+            val statusPair = client.newCall(pollReq).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Poll HTTP ${resp.code}: ${raw.take(220)}")
+                }
+                val j = JSONObject(raw)
+                val st = j.optString("status", "queued")
+                val errMsg = j.optJSONObject("error")?.optString("message", "").orEmpty()
+                st to errMsg
+            }
+            when (statusPair.first) {
+                "completed" -> {
+                    onStatus("Downloading Muse Video 2 MP4...", "720p · 24fps · H.264 + AAC")
+                    val contentReq = Request.Builder()
+                        .url("$base/videos/$videoId/content")
+                        .header("Authorization", "Bearer $apiKey")
+                        .get()
+                        .build()
+                    if (!outputDir.exists()) outputDir.mkdirs()
+                    val outFile = File(outputDir, "muse2_${System.currentTimeMillis()}.mp4")
+                    client.newCall(contentReq).execute().use { resp ->
+                        if (!resp.isSuccessful) throw IllegalStateException("Download HTTP ${resp.code}")
+                        val body = resp.body ?: throw IllegalStateException("Empty video response")
+                        FileOutputStream(outFile).use { out -> body.byteStream().copyTo(out) }
+                    }
+                    return VideoGenerationItem(
+                        id = UUID.randomUUID().toString(),
+                        prompt = req.prompt,
+                        enhancedPrompt = "",
+                        backendTitle = "Meta Muse Video 2",
+                        localPath = outFile.absolutePath,
+                        seed = 0L,
+                        width = req.width,
+                        height = req.height,
+                        durationSec = durationInt.toFloat()
+                    )
+                }
+                "failed" -> {
+                    throw IllegalStateException("Muse Video 2 failed: ${statusPair.second.ifBlank { "Content policy or service error" }}")
+                }
+            }
+        }
+        throw IllegalStateException("Muse Video 2 render timed out after 8 minutes. Job ID: $videoId")
     }
 
     private fun generateLtx25(
@@ -93,11 +209,13 @@ class VideoEngine(private val context: Context) {
             onStatus("Uploading image...", "Gradio /gradio_api/upload")
             uploadToGradio(base, it, req.hfToken)
         }
+        val clampedH = req.height.coerceIn(512, 1536)
+        val clampedW = req.width.coerceIn(512, 1536)
         val data = JSONArray().apply {
             put(req.prompt)
             put(startFile ?: JSONObject.NULL)
-            put(req.height.coerceIn(512, 1536))
-            put(req.width.coerceIn(512, 1536))
+            put(clampedH)
+            put(clampedW)
             put(req.durationSec.coerceIn(1f, 5f).toDouble())
             put(req.seed.coerceIn(0L, 2147483647L))
             put(if (req.decoder == "diffusion") "diffusion" else "conv")
@@ -115,11 +233,11 @@ class VideoEngine(private val context: Context) {
             id = UUID.randomUUID().toString(),
             prompt = req.prompt,
             enhancedPrompt = enhanced,
-            backendTitle = req.backend.title,
+            backendTitle = "LTX-2.5",
             localPath = localFile.absolutePath,
             seed = usedSeed,
-            width = req.width,
-            height = req.height,
+            width = clampedW,
+            height = clampedH,
             durationSec = req.durationSec
         )
     }
@@ -134,6 +252,8 @@ class VideoEngine(private val context: Context) {
             onStatus("Uploading image...", "Gradio /gradio_api/upload")
             uploadToGradio(base, it, req.hfToken)
         }
+        val clampedH = req.height.coerceIn(512, 1536)
+        val clampedW = req.width.coerceIn(512, 1536)
         val data = JSONArray().apply {
             put(startFile ?: JSONObject.NULL)
             put(req.prompt)
@@ -141,8 +261,8 @@ class VideoEngine(private val context: Context) {
             put(req.enhancePrompt)
             put(req.seed.coerceIn(0L, 2147483647L))
             put(req.randomizeSeed)
-            put(req.height.coerceIn(512, 1536))
-            put(req.width.coerceIn(512, 1536))
+            put(clampedH)
+            put(clampedW)
         }
         val resultArr = callGradioSpace(base, req.backend.endpoint, data, req.hfToken, onStatus)
         val videoUrl = extractGradioFileUrl(resultArr.opt(0), base)
@@ -153,11 +273,11 @@ class VideoEngine(private val context: Context) {
             id = UUID.randomUUID().toString(),
             prompt = req.prompt,
             enhancedPrompt = "",
-            backendTitle = req.backend.title,
+            backendTitle = "LTX-2.3",
             localPath = localFile.absolutePath,
             seed = usedSeed,
-            width = req.width,
-            height = req.height,
+            width = clampedW,
+            height = clampedH,
             durationSec = req.durationSec
         )
     }
@@ -177,19 +297,21 @@ class VideoEngine(private val context: Context) {
             uploadToGradio(base, it, req.hfToken)
         }
         val genMode = if (firstFile != null && endFile != null) "Interpolate" else "Image-to-Video"
+        val clampedH = req.height.coerceIn(256, 1280)
+        val clampedW = req.width.coerceIn(256, 1280)
         val data = JSONArray().apply {
             put(firstFile ?: JSONObject.NULL)
             put(endFile ?: JSONObject.NULL)
             put(req.prompt)
-            put(JSONObject.NULL) // input_video
+            put(JSONObject.NULL)
             put(genMode)
             put(req.enhancePrompt)
             put(req.seed.coerceIn(0L, 2147483647L))
             put(req.randomizeSeed)
-            put(req.height.coerceIn(256, 1280))
-            put(req.width.coerceIn(256, 1280))
+            put(clampedH)
+            put(clampedW)
             put(req.cameraLora.ifBlank { "No LoRA" })
-            put(JSONObject.NULL) // audio_path
+            put(JSONObject.NULL)
         }
         val resultArr = callGradioSpace(base, req.backend.endpoint, data, req.hfToken, onStatus)
         val videoUrl = extractGradioFileUrl(resultArr.opt(0), base)
@@ -199,11 +321,11 @@ class VideoEngine(private val context: Context) {
             id = UUID.randomUUID().toString(),
             prompt = req.prompt,
             enhancedPrompt = "",
-            backendTitle = req.backend.title,
+            backendTitle = "LTX-2 Turbo",
             localPath = localFile.absolutePath,
             seed = req.seed,
-            width = req.width,
-            height = req.height,
+            width = clampedW,
+            height = clampedH,
             durationSec = req.durationSec
         )
     }
@@ -215,7 +337,7 @@ class VideoEngine(private val context: Context) {
     ): VideoGenerationItem {
         val imgUri = req.startImageUri
             ?: throw IllegalArgumentException("Wan 2.2 Fast requires a Start Image (I2V).")
-        onStatus("Encoding image...", "Preparing base64 frame")
+        onStatus("Encoding start frame...", "Preparing base64 JPEG")
         val dataUri = uriToJpegDataUri(imgUri, maxDim = 1024, quality = 85)
         val data = JSONArray().apply {
             put(dataUri)
@@ -223,8 +345,8 @@ class VideoEngine(private val context: Context) {
             put(req.steps.coerceIn(4, 16))
             put(req.negativePrompt)
             put(req.durationSec.coerceIn(1f, 5f).toDouble())
-            put(1.0) // guidance_scale
-            put(1.0) // guidance_scale_2
+            put(1.0)
+            put(1.0)
             put(req.seed.coerceIn(0L, 2147483647L))
             put(req.randomizeSeed)
         }
@@ -237,7 +359,7 @@ class VideoEngine(private val context: Context) {
             id = UUID.randomUUID().toString(),
             prompt = req.prompt,
             enhancedPrompt = "",
-            backendTitle = req.backend.title,
+            backendTitle = "Wan 2.2 Fast",
             localPath = localFile.absolutePath,
             seed = req.seed,
             width = req.width,
@@ -252,7 +374,7 @@ class VideoEngine(private val context: Context) {
         onStatus: (String, String) -> Unit
     ): VideoGenerationItem {
         val base = req.comfyUiUrl.trim().trimEnd('/')
-        if (base.isBlank()) throw IllegalArgumentException("Enter your ComfyUI server URL first.")
+        if (base.isBlank()) throw IllegalArgumentException("Enter your ComfyUI server URL in Settings first.")
 
         val escapedPrompt = JSONObject.quote(req.prompt).removeSurrounding("\"")
         val escapedNeg = JSONObject.quote(req.negativePrompt).removeSurrounding("\"")
@@ -281,7 +403,6 @@ class VideoEngine(private val context: Context) {
                 .ifBlank { throw IllegalStateException("ComfyUI did not return a prompt_id.") }
         }
 
-        // Poll /history/{promptId} up to ~5 minutes
         repeat(150) { attempt ->
             delay(2000)
             onStatus("Rendering on ComfyUI...", "Job $promptId · ${attempt * 2}s")
@@ -358,26 +479,16 @@ class VideoEngine(private val context: Context) {
         try {
             val bytes = uriToJpegBytes(uri, maxDim = 1280, quality = 90)
             FileOutputStream(tempFile).use { it.write(bytes) }
-
             val body = MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
-                .addFormDataPart(
-                    "files",
-                    tempFile.name,
-                    tempFile.asRequestBody("image/jpeg".toMediaType())
-                )
+                .addFormDataPart("files", tempFile.name, tempFile.asRequestBody("image/jpeg".toMediaType()))
                 .build()
-
-            val rb = Request.Builder()
-                .url("$spaceUrl/gradio_api/upload")
-                .post(body)
+            val rb = Request.Builder().url("$spaceUrl/gradio_api/upload").post(body)
             if (hfToken.isNotBlank()) rb.header("Authorization", "Bearer ${hfToken.trim()}")
-
             val path = client.newCall(rb.build()).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
-                if (!resp.isSuccessful) throw IllegalStateException("Image upload failed (${resp.code}): ${raw.take(200)}")
-                val arr = JSONArray(raw)
-                arr.optString(0).ifBlank { throw IllegalStateException("Gradio upload returned empty path.") }
+                if (!resp.isSuccessful) throw IllegalStateException("Upload failed (${resp.code}): ${raw.take(200)}")
+                JSONArray(raw).optString(0).ifBlank { throw IllegalStateException("Empty upload path.") }
             }
             return JSONObject().apply {
                 put("path", path)
@@ -398,33 +509,24 @@ class VideoEngine(private val context: Context) {
         val normalizedEp = if (endpoint.startsWith("/")) endpoint else "/$endpoint"
         val postUrl = "$spaceUrl/gradio_api/call$normalizedEp"
         val payload = JSONObject().apply { put("data", data) }
-
         onStatus("Joining GPU queue...", "$spaceUrl$normalizedEp")
         val postBuilder = Request.Builder()
             .url(postUrl)
             .header("Content-Type", "application/json")
             .post(payload.toString().toRequestBody(jsonMedia))
         if (hfToken.isNotBlank()) postBuilder.header("Authorization", "Bearer ${hfToken.trim()}")
-
         val eventId = client.newCall(postBuilder.build()).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                throw IllegalStateException("Space returned HTTP ${resp.code}: ${raw.take(240)}")
-            }
-            JSONObject(raw).optString("event_id")
-                .ifBlank { throw IllegalStateException("Space did not return event_id.") }
+            if (!resp.isSuccessful) throw IllegalStateException("Space HTTP ${resp.code}: ${raw.take(240)}")
+            JSONObject(raw).optString("event_id").ifBlank { throw IllegalStateException("No event_id returned.") }
         }
-
         val sseBuilder = Request.Builder()
             .url("$postUrl/$eventId")
             .header("Accept", "text/event-stream")
             .get()
         if (hfToken.isNotBlank()) sseBuilder.header("Authorization", "Bearer ${hfToken.trim()}")
-
         client.newCall(sseBuilder.build()).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IllegalStateException("SSE stream failed HTTP ${resp.code}")
-            }
+            if (!resp.isSuccessful) throw IllegalStateException("SSE HTTP ${resp.code}")
             val reader = BufferedReader(InputStreamReader(resp.body!!.byteStream(), Charsets.UTF_8))
             var currentEvent = ""
             while (true) {
@@ -434,29 +536,18 @@ class VideoEngine(private val context: Context) {
                 } else if (line.startsWith("data:")) {
                     val dataText = line.removePrefix("data:").trim()
                     when (currentEvent) {
-                        "complete" -> {
-                            return JSONArray(dataText)
-                        }
-                        "error" -> {
-                            val clean = dataText.take(360)
-                            throw IllegalStateException("ZeroGPU / Space error: $clean")
-                        }
-                        "generating" -> {
-                            onStatus("Generating video on GPU...", dataText.take(120))
-                        }
-                        "heartbeat" -> {
-                            onStatus("Waiting / rendering on GPU...", "Connected (live queue)")
-                        }
-                        else -> {
-                            if (dataText.isNotBlank() && dataText != "null") {
-                                onStatus("Status: $currentEvent", dataText.take(120))
-                            }
+                        "complete" -> return JSONArray(dataText)
+                        "error" -> throw IllegalStateException("ZeroGPU / Space error: ${dataText.take(360)}")
+                        "generating" -> onStatus("Synthesizing frames on GPU...", dataText.take(120))
+                        "heartbeat" -> onStatus("In GPU queue · rendering...", "Connected live")
+                        else -> if (dataText.isNotBlank() && dataText != "null") {
+                            onStatus("Status: $currentEvent", dataText.take(120))
                         }
                     }
                 }
             }
         }
-        throw IllegalStateException("Stream ended without a completed video.")
+        throw IllegalStateException("Stream ended before completion.")
     }
 
     private fun extractGradioFileUrl(obj: Any?, spaceUrl: String): String? {
@@ -464,40 +555,27 @@ class VideoEngine(private val context: Context) {
         if (obj is String && obj.startsWith("http")) return obj
         if (obj is JSONObject) {
             obj.optString("url", "").takeIf { it.startsWith("http") }?.let { return it }
-            obj.optJSONObject("video")?.let { vid ->
-                extractGradioFileUrl(vid, spaceUrl)?.let { return it }
-            }
+            obj.optJSONObject("video")?.let { vid -> extractGradioFileUrl(vid, spaceUrl)?.let { return it } }
             val path = obj.optString("path", "")
-            if (path.isNotBlank() && path != "null") {
-                return "$spaceUrl/gradio_api/file=$path"
-            }
+            if (path.isNotBlank() && path != "null") return "$spaceUrl/gradio_api/file=$path"
         }
         return null
     }
 
-    private fun downloadVideo(
-        url: String,
-        hfToken: String,
-        outputDir: File,
-        onStatus: (String, String) -> Unit
-    ): File {
-        onStatus("Downloading video...", url.take(60))
+    private fun downloadVideo(url: String, hfToken: String, outputDir: File, onStatus: (String, String) -> Unit): File {
+        onStatus("Downloading MP4...", url.take(64))
         if (!outputDir.exists()) outputDir.mkdirs()
         val target = File(outputDir, "openstudio_${System.currentTimeMillis()}.mp4")
         val rb = Request.Builder().url(url).get()
-        if (hfToken.isNotBlank() && url.contains("hf.space")) {
-            rb.header("Authorization", "Bearer ${hfToken.trim()}")
-        }
+        if (hfToken.isNotBlank() && url.contains("hf.space")) rb.header("Authorization", "Bearer ${hfToken.trim()}")
         client.newCall(rb.build()).execute().use { resp ->
-            if (!resp.isSuccessful) throw IllegalStateException("Video download HTTP ${resp.code}")
-            val body = resp.body ?: throw IllegalStateException("Empty video download body")
-            FileOutputStream(target).use { out ->
-                body.byteStream().copyTo(out)
-            }
+            if (!resp.isSuccessful) throw IllegalStateException("Download HTTP ${resp.code}")
+            val body = resp.body ?: throw IllegalStateException("Empty download body")
+            FileOutputStream(target).use { out -> body.byteStream().copyTo(out) }
         }
         if (target.length() < 1000L) {
             target.delete()
-            throw IllegalStateException("Downloaded video file was empty or invalid.")
+            throw IllegalStateException("Downloaded MP4 was empty or invalid.")
         }
         return target
     }
@@ -542,7 +620,7 @@ class VideoEngine(private val context: Context) {
                     ?: throw IllegalStateException("MediaStore insert failed.")
                 resolver.openOutputStream(uri)?.use { out ->
                     FileInputStream(src).use { input -> input.copyTo(out) }
-                } ?: throw IllegalStateException("Could not open gallery output stream.")
+                } ?: throw IllegalStateException("Output stream failed.")
                 values.clear()
                 values.put(MediaStore.Video.Media.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)

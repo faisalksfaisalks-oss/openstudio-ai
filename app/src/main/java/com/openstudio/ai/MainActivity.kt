@@ -6,9 +6,17 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,21 +25,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -40,22 +48,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.openstudio.ai.data.Strings
-import com.openstudio.ai.model.AppLanguage
 import com.openstudio.ai.model.StudioTab
 import com.openstudio.ai.ui.StudioViewModel
+import com.openstudio.ai.ui.components.AuroraBackground
+import com.openstudio.ai.ui.components.OrbitalBrandLogo
+import com.openstudio.ai.ui.components.SplashOverlay
 import com.openstudio.ai.ui.screens.ChatScreen
+import com.openstudio.ai.ui.screens.HomeScreen
 import com.openstudio.ai.ui.screens.ModelsScreen
 import com.openstudio.ai.ui.screens.SettingsScreen
 import com.openstudio.ai.ui.screens.VideoScreen
@@ -77,9 +89,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun OpenStudioApp(vm: StudioViewModel = viewModel()) {
     val state by vm.state.collectAsState()
-    val s = Strings.of(state.settings.language)
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    var showSplash by remember { mutableStateOf(true) }
 
     LaunchedEffect(state.toastMessage) {
         val msg = state.toastMessage ?: return@LaunchedEffect
@@ -88,132 +100,180 @@ fun OpenStudioApp(vm: StudioViewModel = viewModel()) {
     }
 
     val openUrl: (String) -> Unit = { url ->
-        runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-            context.startActivity(intent)
-        }
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     }
 
-    Scaffold(
-        containerColor = StudioColors.Bg,
-        snackbarHost = {
-            SnackbarHost(hostState = snackbarHostState) { data ->
-                Snackbar(
-                    snackbarData = data,
-                    containerColor = StudioColors.SurfaceHigh,
-                    contentColor = StudioColors.TextPrimary,
-                    shape = RoundedCornerShape(12.dp)
-                )
-            }
-        },
-        topBar = {
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Persistent live motion-graphics aurora canvas
+        AuroraBackground()
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+        ) {
+            // Sleek minimal glass top bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(StudioColors.NavBar)
-                    .padding(top = 34.dp, bottom = 10.dp, start = 16.dp, end = 16.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(StudioColors.Cyan, StudioColors.Violet)
-                                )
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = Color(0xFF061018),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { vm.setTab(StudioTab.HOME) }
+                ) {
+                    OrbitalBrandLogo(size = 34.dp, strokeWidth = 2.dp)
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = s.appTitle,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = StudioColors.TextPrimary
+                            text = "OpenStudio AI",
+                            style = TextStyle(
+                                brush = StudioColors.BrandGradient,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = (-0.3).sp
+                            )
                         )
                         Text(
-                            text = "Open-Source LLM & Video",
-                            fontSize = 10.sp,
-                            color = StudioColors.Cyan
+                            text = "ASTRA · MUSE 2 · OPEN SOURCE",
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.1.sp,
+                            color = StudioColors.TextSecondary
                         )
                     }
                 }
 
-                // 1-tap Malayalam / English toggle
+                // Live glowing status dot pill
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(StudioColors.SurfaceHigh)
-                        .border(1.dp, StudioColors.Border, RoundedCornerShape(20.dp))
-                        .clickable { vm.toggleLanguage() }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .clip(RoundedCornerShape(50))
+                        .background(StudioColors.Glass)
+                        .border(1.dp, StudioColors.GlassBorderSubtle, RoundedCornerShape(50))
+                        .clickable { vm.setTab(StudioTab.SETTINGS) }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Text(
-                        text = if (state.settings.language == AppLanguage.ML) "മല / EN" else "EN / മല",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = StudioColors.TextPrimary
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                    state.settings.astraApiKey.isNotBlank() || state.settings.metaApiKey.isNotBlank() -> StudioColors.Magenta
+                                    state.settings.cloudApiKey.isNotBlank() || state.loadedGgufPath.isNotBlank() -> StudioColors.Emerald
+                                    else -> StudioColors.Cyan
+                                }
+                            )
                     )
+                    Text("v2.0", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = StudioColors.TextPrimary)
                 }
             }
-        },
-        bottomBar = {
-            NavigationBar(
-                containerColor = StudioColors.NavBar,
-                tonalElevation = 0.dp,
-                modifier = Modifier.border(
-                    width = 1.dp,
-                    color = StudioColors.Border.copy(alpha = 0.5f),
-                    shape = RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp)
-                )
-            ) {
-                val items = listOf(
-                    Triple(StudioTab.CHAT, s.tabChat, Icons.Rounded.ChatBubbleOutline),
-                    Triple(StudioTab.VIDEO, s.tabVideo, Icons.Rounded.Videocam),
-                    Triple(StudioTab.MODELS, s.tabModels, Icons.Rounded.Memory),
-                    Triple(StudioTab.SETTINGS, s.tabSettings, Icons.Rounded.Settings)
-                )
-                items.forEach { (tab, label, icon) ->
-                    NavigationBarItem(
-                        selected = state.activeTab == tab,
-                        onClick = { vm.setTab(tab) },
-                        icon = { Icon(icon, contentDescription = label, modifier = Modifier.size(22.dp)) },
-                        label = { Text(label, fontSize = 11.sp, maxLines = 1) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = StudioColors.Cyan,
-                            selectedTextColor = StudioColors.Cyan,
-                            indicatorColor = StudioColors.CyanSoft,
-                            unselectedIconColor = StudioColors.TextSecondary,
-                            unselectedTextColor = StudioColors.TextSecondary
-                        )
+
+            // Smooth animated screen transitions
+            AnimatedContent(
+                targetState = state.activeTab,
+                transitionSpec = {
+                    (fadeIn(tween(240)) + slideInVertically(tween(260)) { 18 }) togetherWith fadeOut(tween(180))
+                },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                label = "tab_content"
+            ) { tab ->
+                when (tab) {
+                    StudioTab.HOME -> HomeScreen(state = state, vm = vm)
+                    StudioTab.CHAT -> ChatScreen(state = state, vm = vm)
+                    StudioTab.VIDEO -> VideoScreen(state = state, vm = vm, openUrl = openUrl)
+                    StudioTab.MODELS -> ModelsScreen(state = state, vm = vm, openUrl = openUrl)
+                    StudioTab.SETTINGS -> SettingsScreen(state = state, vm = vm, openUrl = openUrl)
+                }
+            }
+        }
+
+        // Snackbar above floating dock
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 84.dp, start = 16.dp, end = 16.dp)
+        ) { data ->
+            Snackbar(
+                snackbarData = data,
+                containerColor = StudioColors.GlassHigh,
+                contentColor = StudioColors.TextPrimary,
+                shape = RoundedCornerShape(14.dp)
+            )
+        }
+
+        // Floating Glass Bottom Dock (5 tabs)
+        val navItems = listOf(
+            Triple(StudioTab.HOME, "Studio", Icons.Rounded.Home),
+            Triple(StudioTab.CHAT, "Astra", Icons.Rounded.ChatBubble),
+            Triple(StudioTab.VIDEO, "Muse 2", Icons.Rounded.MovieCreation),
+            Triple(StudioTab.MODELS, "Models", Icons.Rounded.Memory),
+            Triple(StudioTab.SETTINGS, "Keys", Icons.Rounded.Settings)
+        )
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .fillMaxWidth()
+                .height(64.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(Color(0xE80C101C))
+                .border(1.dp, StudioColors.CardStroke, RoundedCornerShape(28.dp))
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            navItems.forEach { (tab, label, icon) ->
+                val selected = state.activeTab == tab
+                val accent = when (tab) {
+                    StudioTab.VIDEO -> StudioColors.Magenta
+                    StudioTab.CHAT -> StudioColors.Cyan
+                    else -> StudioColors.Cyan
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (selected) accent.copy(alpha = 0.16f) else Color.Transparent)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { vm.setTab(tab) }
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = if (selected) accent else StudioColors.TextMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = label,
+                        fontSize = 10.sp,
+                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                        color = if (selected) StudioColors.TextPrimary else StudioColors.TextMuted,
+                        maxLines = 1
                     )
                 }
             }
         }
-    ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
+
+        // Animated Splash Reveal on Cold Launch
+        AnimatedVisibility(
+            visible = showSplash,
+            exit = fadeOut(tween(420))
         ) {
-            when (state.activeTab) {
-                StudioTab.CHAT -> ChatScreen(state = state, strings = s, vm = vm)
-                StudioTab.VIDEO -> VideoScreen(state = state, strings = s, vm = vm, openUrl = openUrl)
-                StudioTab.MODELS -> ModelsScreen(state = state, strings = s, vm = vm, openUrl = openUrl)
-                StudioTab.SETTINGS -> SettingsScreen(state = state, strings = s, vm = vm, openUrl = openUrl)
-            }
+            SplashOverlay(onFinished = { showSplash = false })
         }
     }
 }

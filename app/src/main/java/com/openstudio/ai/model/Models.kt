@@ -1,45 +1,61 @@
 package com.openstudio.ai.model
 
 enum class AppLanguage(val code: String, val label: String) {
-    ML("ml", "മലയാളം"),
-    EN("en", "English")
+    EN("en", "English"),
+    ML("ml", "മലയാളം")
 }
 
 enum class StudioTab {
-    CHAT, VIDEO, MODELS, SETTINGS
+    HOME, CHAT, VIDEO, MODELS, SETTINGS
 }
 
-enum class ChatMode {
-    CLOUD_FREE,
-    LOCAL_SERVER,
-    ON_DEVICE
+enum class ChatMode(val label: String, val badge: String) {
+    ASTRA_BYOK("GPT-6.3 Astra", "BYOK"),
+    CLOUD_FREE("Free Cloud", "FREE"),
+    LOCAL_SERVER("Local Server", "UNLIMITED"),
+    ON_DEVICE("Offline GGUF", "OFFLINE")
 }
 
 enum class VideoBackend(
     val id: String,
     val title: String,
-    val subtitleEn: String,
-    val subtitleMl: String,
+    val shortTitle: String,
+    val subtitle: String,
+    val badge: String,
     val spaceUrl: String,
     val endpoint: String,
     val requiresStartImage: Boolean = false,
     val supportsAudio: Boolean = false,
+    val isByok: Boolean = false,
     val isLocal: Boolean = false
 ) {
+    MUSE_VIDEO_2(
+        id = "muse_video_2",
+        title = "Meta Muse Video 2",
+        shortTitle = "Muse Video 2",
+        subtitle = "Official Meta Model API · 4–30s · 720p · Native Audio & Dialogue",
+        badge = "BYOK",
+        spaceUrl = "https://dev.meta.ai/docs/muse-video",
+        endpoint = "/v1/videos",
+        supportsAudio = true,
+        isByok = true
+    ),
     LTX_2_5(
         id = "ltx_2_5",
-        title = "LTX-2.5",
-        subtitleEn = "Video + Audio · ZeroGPU Free",
-        subtitleMl = "വീഡിയോ + ഓഡിയോ · ZeroGPU ഫ്രീ",
+        title = "Lightricks LTX-2.5",
+        shortTitle = "LTX-2.5",
+        subtitle = "Open-Weights · Synced Audio · ZeroGPU Free Queue",
+        badge = "FREE",
         spaceUrl = "https://lightricks-ltx-2-5.hf.space",
         endpoint = "/run",
         supportsAudio = true
     ),
     LTX_2_3(
         id = "ltx_2_3",
-        title = "LTX-2.3",
-        subtitleEn = "Cinematic T2V / I2V · ZeroGPU",
-        subtitleMl = "സിനിമാറ്റിക് T2V / I2V · ZeroGPU",
+        title = "Lightricks LTX-2.3",
+        shortTitle = "LTX-2.3",
+        subtitle = "Cinematic T2V / I2V · ZeroGPU Free Queue",
+        badge = "FREE",
         spaceUrl = "https://lightricks-ltx-2-3.hf.space",
         endpoint = "/generate_video",
         supportsAudio = true
@@ -47,8 +63,9 @@ enum class VideoBackend(
     LTX_2_TURBO(
         id = "ltx_2_turbo",
         title = "LTX-2 Turbo",
-        subtitleEn = "Fast + Camera LoRA · ZeroGPU",
-        subtitleMl = "വേഗത്തിൽ + ക്യാമറ LoRA · ZeroGPU",
+        shortTitle = "LTX-2 Turbo",
+        subtitle = "Fast + Camera Control LoRA · Start/End Frames",
+        badge = "FREE",
         spaceUrl = "https://alexnasa-ltx-2-turbo.hf.space",
         endpoint = "/generate_video",
         supportsAudio = true
@@ -56,17 +73,19 @@ enum class VideoBackend(
     WAN_2_2_FAST(
         id = "wan_2_2_fast",
         title = "Wan 2.2 Fast",
-        subtitleEn = "Apache 2.0 I2V · ZeroGPU",
-        subtitleMl = "Apache 2.0 I2V · ZeroGPU",
+        shortTitle = "Wan 2.2",
+        subtitle = "Apache 2.0 Image-to-Video · ZeroGPU Free",
+        badge = "FREE",
         spaceUrl = "https://prithivmlmods-wan2-2-fast.hf.space",
         endpoint = "/generate_video",
         requiresStartImage = true
     ),
     COMFY_UI(
         id = "comfy_ui",
-        title = "ComfyUI",
-        subtitleEn = "Self-Hosted PC / Colab · Unlimited",
-        subtitleMl = "സ്വന്തം PC / Colab · അൺലിമിറ്റഡ്",
+        title = "Self-Hosted ComfyUI",
+        shortTitle = "ComfyUI",
+        subtitle = "PC / Colab GPU · Unlimited LTX-2.5 / Wan 2.2 / Ovi",
+        badge = "LOCAL",
         spaceUrl = "",
         endpoint = "/prompt",
         isLocal = true,
@@ -74,9 +93,10 @@ enum class VideoBackend(
     ),
     CUSTOM_SPACE(
         id = "custom_space",
-        title = "Custom Space",
-        subtitleEn = "Any HF Gradio Space / WanGP",
-        subtitleMl = "ഏത് HF Gradio / WanGP സെർവറും",
+        title = "Custom Gradio Space",
+        shortTitle = "Custom",
+        subtitle = "Inspect or launch any HF Space / WanGP URL",
+        badge = "OPEN",
         spaceUrl = "",
         endpoint = "",
         supportsAudio = true
@@ -114,8 +134,8 @@ data class LlmProviderPreset(
     val defaultModel: String,
     val requiresKey: Boolean,
     val isLocal: Boolean,
-    val noteEn: String,
-    val noteMl: String,
+    val badge: String,
+    val note: String,
     val keyUrl: String = ""
 )
 
@@ -135,13 +155,13 @@ data class GgufModelSpec(
     val sizeBytes: Long,
     val minRamGb: Int,
     val license: String,
-    val descEn: String,
-    val descMl: String,
+    val desc: String,
     val tags: List<String>
 )
 
 data class VideoAspectPreset(
     val label: String,
+    val ratioCode: String,
     val width: Int,
     val height: Int
 )
@@ -164,48 +184,57 @@ data class CatalogEntry(
     val category: String,
     val license: String,
     val sizeOrParams: String,
-    val descEn: String,
-    val descMl: String,
+    val desc: String,
     val url: String,
-    val highlight: String = ""
+    val highlight: String = "",
+    val isFlagshipOfficial: Boolean = false
 )
 
 data class SetupScript(
     val id: String,
     val title: String,
-    val descEn: String,
-    val descMl: String,
+    val desc: String,
     val command: String
 )
 
 data class SystemPromptPreset(
     val id: String,
-    val labelEn: String,
-    val labelMl: String,
+    val label: String,
     val prompt: String
 )
 
 data class AppSettings(
-    val language: AppLanguage = AppLanguage.ML,
-    val chatMode: ChatMode = ChatMode.CLOUD_FREE,
+    val language: AppLanguage = AppLanguage.EN,
+    val chatMode: ChatMode = ChatMode.ASTRA_BYOK,
+    // Official BYOK keys for GPT-6.3 Astra & Meta Muse Video 2
+    val astraProviderId: String = "openai",
+    val astraBaseUrl: String = "https://api.openai.com/v1",
+    val astraApiKey: String = "",
+    val astraModelId: String = "gpt-6.3-astra",
+    val metaApiKey: String = "",
+    // Free / Open-Source Cloud Providers
     val cloudProviderId: String = "openrouter",
     val cloudBaseUrl: String = "https://openrouter.ai/api/v1",
     val cloudApiKey: String = "",
     val cloudModelId: String = "z-ai/glm-5.3:free",
+    // Self-Hosted Local Server
     val localServerUrl: String = "http://127.0.0.1:8080/v1",
     val localServerApiKey: String = "",
     val localServerModelId: String = "",
+    // Hugging Face & Video Servers
     val hfToken: String = "",
     val comfyUiUrl: String = "http://192.168.1.10:8188",
     val customSpaceUrl: String = "",
-    val systemPrompt: String = "You are OpenStudio AI, a helpful, honest, and concise assistant. Reply in the same language the user writes in (Malayalam or English).",
+    // Generation parameters
+    val systemPrompt: String = "You are OpenStudio AI, a crisp, expert assistant for coding, design, reasoning, and cinematic video direction. Answer accurately and concisely.",
     val temperature: Float = 0.7f,
     val topP: Float = 0.9f,
     val maxTokens: Int = 1024,
     val localThreads: Int = 4,
     val localContextSize: Int = 2048,
     val loadedGgufPath: String = "",
-    val comfyWorkflowJson: String = ""
+    val comfyWorkflowJson: String = "",
+    val selectedVideoBackendId: String = "muse_video_2"
 )
 
 data class DownloadState(
@@ -221,5 +250,6 @@ data class VideoGenProgress(
     val isGenerating: Boolean = false,
     val statusText: String = "",
     val detailText: String = "",
+    val elapsedSec: Int = 0,
     val isError: Boolean = false
 )

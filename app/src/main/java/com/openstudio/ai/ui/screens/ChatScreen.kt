@@ -3,6 +3,9 @@ package com.openstudio.ai.ui.screens
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,7 +52,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
@@ -70,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -80,14 +83,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.openstudio.ai.data.Catalog
-import com.openstudio.ai.data.UiStrings
-import com.openstudio.ai.model.AppLanguage
 import com.openstudio.ai.model.ChatMessage
 import com.openstudio.ai.model.ChatMode
 import com.openstudio.ai.model.MessageRole
 import com.openstudio.ai.model.StudioTab
 import com.openstudio.ai.ui.StudioUiState
 import com.openstudio.ai.ui.StudioViewModel
+import com.openstudio.ai.ui.components.GlassCard
+import com.openstudio.ai.ui.components.GlowBadge
+import com.openstudio.ai.ui.components.NeuralWaveBars
+import com.openstudio.ai.ui.components.OrbitalBrandLogo
 import com.openstudio.ai.ui.theme.StudioColors
 import java.io.File
 
@@ -95,7 +100,6 @@ import java.io.File
 @Composable
 fun ChatScreen(
     state: StudioUiState,
-    strings: UiStrings,
     vm: StudioViewModel
 ) {
     val context = LocalContext.current
@@ -111,36 +115,40 @@ fun ChatScreen(
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             attachedImageB64 = vm.encodeChatImage(uri)
-            if (attachedImageB64 != null) vm.showToast(strings.imageAttached)
+            if (attachedImageB64 != null) vm.showToast("Image attached for vision analysis")
         }
     }
 
     val messages = state.activeSession?.messages.orEmpty()
     LaunchedEffect(messages.size, messages.lastOrNull()?.content?.length) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
-        }
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
     }
 
     val activeModelLabel = when (state.settings.chatMode) {
+        ChatMode.ASTRA_BYOK -> state.settings.astraModelId.ifBlank { "gpt-6.3-astra" }
         ChatMode.CLOUD_FREE -> state.settings.cloudModelId.substringAfterLast("/").ifBlank { "openrouter/free" }
         ChatMode.LOCAL_SERVER -> state.settings.localServerModelId.ifBlank { "Local Server" }
-        ChatMode.ON_DEVICE -> File(state.loadedGgufPath).name.ifBlank { "No GGUF" }
+        ChatMode.ON_DEVICE -> File(state.loadedGgufPath).name.ifBlank { "No GGUF Loaded" }
+    }
+
+    val activeAccent = when (state.settings.chatMode) {
+        ChatMode.ASTRA_BYOK -> StudioColors.Cyan
+        ChatMode.CLOUD_FREE -> StudioColors.Emerald
+        ChatMode.LOCAL_SERVER -> StudioColors.Violet
+        ChatMode.ON_DEVICE -> StudioColors.Amber
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(StudioColors.Bg)
+            .padding(bottom = 86.dp)
     ) {
-        // Mode chips + toolbar row
+        // Glass Mode Selector Strip
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(StudioColors.Surface)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
                 modifier = Modifier
@@ -148,193 +156,152 @@ fun ChatScreen(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                listOf(
-                    ChatMode.CLOUD_FREE to strings.modeCloudFree,
-                    ChatMode.LOCAL_SERVER to strings.modeLocalServer,
-                    ChatMode.ON_DEVICE to strings.modeOnDevice
-                ).forEach { (mode, label) ->
+                ChatMode.entries.forEach { mode ->
                     val selected = state.settings.chatMode == mode
-                    FilterChip(
-                        selected = selected,
-                        onClick = { vm.updateSettings { it.copy(chatMode = mode) } },
-                        label = { Text(label, fontSize = 11.sp, maxLines = 1) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = StudioColors.CyanSoft,
-                            selectedLabelColor = StudioColors.Cyan,
-                            containerColor = StudioColors.SurfaceHigh,
-                            labelColor = StudioColors.TextSecondary
-                        ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = selected,
-                            borderColor = StudioColors.Border,
-                            selectedBorderColor = StudioColors.Cyan.copy(alpha = 0.6f)
+                    val c = when (mode) {
+                        ChatMode.ASTRA_BYOK -> StudioColors.Cyan
+                        ChatMode.CLOUD_FREE -> StudioColors.Emerald
+                        ChatMode.LOCAL_SERVER -> StudioColors.Violet
+                        ChatMode.ON_DEVICE -> StudioColors.Amber
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) c.copy(alpha = 0.22f) else StudioColors.Glass)
+                            .border(1.dp, if (selected) c else StudioColors.GlassBorderSubtle, RoundedCornerShape(50))
+                            .clickable { vm.updateSettings { it.copy(chatMode = mode) } }
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = mode.label,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (selected) c else StudioColors.TextSecondary,
+                            maxLines = 1
                         )
-                    )
+                    }
                 }
             }
             IconButton(onClick = { showHistorySheet = true }, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Rounded.History, contentDescription = strings.chatHistory, tint = StudioColors.TextSecondary)
+                Icon(Icons.Rounded.History, contentDescription = "History", tint = StudioColors.TextSecondary, modifier = Modifier.size(20.dp))
             }
             IconButton(onClick = { showParamsSheet = true }, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Rounded.Tune, contentDescription = strings.parameters, tint = StudioColors.TextSecondary)
+                Icon(Icons.Rounded.Tune, contentDescription = "Controls", tint = StudioColors.TextSecondary, modifier = Modifier.size(20.dp))
             }
             IconButton(onClick = { vm.createNewChat() }, modifier = Modifier.size(34.dp)) {
-                Icon(Icons.Rounded.Add, contentDescription = strings.newChat, tint = StudioColors.Cyan)
+                Icon(Icons.Rounded.Add, contentDescription = "New Chat", tint = StudioColors.Cyan, modifier = Modifier.size(22.dp))
             }
         }
 
-        // Active model selector bar
+        // Active Model Pill
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(StudioColors.NavBar)
-                .border(0.5.dp, StudioColors.Border)
+                .padding(horizontal = 14.dp, vertical = 3.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(StudioColors.Glass)
+                .border(1.dp, activeAccent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                 .clickable {
                     if (state.settings.chatMode == ChatMode.ON_DEVICE) vm.setTab(StudioTab.MODELS)
                     else showModelSheet = true
                 }
-                .padding(horizontal = 14.dp, vertical = 7.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                Box(
-                    modifier = Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(
-                            when {
-                                state.settings.chatMode == ChatMode.ON_DEVICE && state.loadedGgufPath.isNotBlank() -> StudioColors.Emerald
-                                state.settings.chatMode == ChatMode.CLOUD_FREE && state.settings.cloudApiKey.isNotBlank() -> StudioColors.Cyan
-                                state.settings.chatMode == ChatMode.LOCAL_SERVER -> StudioColors.Violet
-                                else -> StudioColors.Amber
-                            }
-                        )
-                )
-                Spacer(Modifier.width(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(activeAccent))
                 Text(
                     text = activeModelLabel,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                     color = StudioColors.TextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                GlowBadge(state.settings.chatMode.badge, activeAccent)
             }
-            Icon(
-                Icons.Rounded.KeyboardArrowDown,
-                contentDescription = null,
-                tint = StudioColors.TextSecondary,
-                modifier = Modifier.size(18.dp)
-            )
+            if (state.isGeneratingChat) {
+                NeuralWaveBars(color = activeAccent, barCount = 4, height = 14.dp)
+            } else {
+                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null, tint = StudioColors.TextSecondary, modifier = Modifier.size(18.dp))
+            }
         }
 
-        // Messages list or empty onboarding card
+        // Messages or sleek empty hero state
         if (messages.isEmpty()) {
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
+                    .padding(18.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(StudioColors.Surface)
-                        .border(1.dp, StudioColors.Border, RoundedCornerShape(18.dp))
-                        .padding(18.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = strings.welcomeTitle,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = StudioColors.Cyan
-                        )
-                        Text(
-                            text = strings.welcomeSubtitle,
-                            fontSize = 13.sp,
-                            color = StudioColors.TextSecondary,
-                            lineHeight = 20.sp
-                        )
-
-                        if (state.settings.chatMode == ChatMode.CLOUD_FREE && state.settings.cloudApiKey.isBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(StudioColors.AmberSoft)
-                                    .border(1.dp, StudioColors.Amber.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                                    .padding(12.dp)
-                            ) {
-                                Text(strings.missingCloudKeyHint, fontSize = 12.sp, color = StudioColors.Amber, lineHeight = 18.sp)
-                            }
-                        } else if (state.settings.chatMode == ChatMode.ON_DEVICE && state.loadedGgufPath.isBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(StudioColors.VioletSoft)
-                                    .border(1.dp, StudioColors.Violet.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
-                                    .padding(12.dp)
-                            ) {
-                                Text(strings.missingLocalModelHint, fontSize = 12.sp, color = StudioColors.TextPrimary, lineHeight = 18.sp)
-                            }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
-                                onClick = { vm.setTab(StudioTab.SETTINGS) },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text(strings.openSettingsTab, fontSize = 12.sp, maxLines = 1)
-                            }
-                            Button(
-                                onClick = { vm.setTab(StudioTab.MODELS) },
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Cyan, contentColor = Color(0xFF04121A))
-                            ) {
-                                Text(strings.openModelTab, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            }
-                        }
-                    }
-                }
-
+                OrbitalBrandLogo(size = 76.dp, strokeWidth = 2.5.dp)
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = when (state.settings.chatMode) {
+                        ChatMode.ASTRA_BYOK -> "GPT-6.3 Astra"
+                        ChatMode.CLOUD_FREE -> "Free Open Flagships"
+                        ChatMode.LOCAL_SERVER -> "Self-Hosted Server"
+                        ChatMode.ON_DEVICE -> "Offline On-Device AI"
+                    },
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = StudioColors.TextPrimary
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = when (state.settings.chatMode) {
+                        ChatMode.ASTRA_BYOK -> "Reasoning, coding & vision via your OpenAI or OpenRouter API key"
+                        ChatMode.CLOUD_FREE -> "\$0 open-weights: GLM 5.3 · Nemotron 550B · Gemma 4"
+                        ChatMode.LOCAL_SERVER -> "Ollama, llama-server, LM Studio or Termux — unlimited"
+                        ChatMode.ON_DEVICE -> "100% private offline inference via llama.cpp"
+                    },
+                    fontSize = 12.sp,
+                    color = StudioColors.TextSecondary
+                )
                 Spacer(Modifier.height(16.dp))
 
-                // Quick starter prompts
-                val starters = if (state.settings.language == AppLanguage.ML) {
-                    listOf(
-                        "കേരളത്തെക്കുറിച്ച് ഒരു സിനിമാറ്റിക് LTX-2.5 വീഡിയോ പ്രോംപ്റ്റ് എഴുതൂ",
-                        "Python-ൽ ഒരു ലളിതമായ വെബ് സെർവർ എങ്ങനെ നിർമ്മിക്കാം?",
-                        "GPT-6.3 Astra-യ്ക്ക് പകരമുള്ള മികച്ച ഓപ്പൺ-സോഴ്സ് മോഡലുകൾ ഏതൊക്കെ?"
-                    )
-                } else {
-                    listOf(
-                        "Write a cinematic LTX-2.5 video + audio prompt for a monsoon Kerala street",
-                        "Explain how quantized GGUF models run locally on Android phones",
-                        "Compare DeepSeek-V4.1-Flash, GLM 5.3, and Gemma 4 31B"
-                    )
+                val needsAstraKey = state.settings.chatMode == ChatMode.ASTRA_BYOK &&
+                    state.settings.astraApiKey.isBlank() &&
+                    !(state.settings.astraBaseUrl.contains("openrouter.ai") && state.settings.cloudApiKey.isNotBlank())
+                val needsCloudKey = state.settings.chatMode == ChatMode.CLOUD_FREE && state.settings.cloudApiKey.isBlank()
+                val needsGguf = state.settings.chatMode == ChatMode.ON_DEVICE && state.loadedGgufPath.isBlank()
+
+                if (needsAstraKey || needsCloudKey || needsGguf) {
+                    GlassCard(
+                        borderBrush = Brush.linearGradient(listOf(StudioColors.Amber.copy(alpha = 0.6f), Color(0x14FFFFFF))),
+                        containerColor = Color(0x28F59E0B),
+                        onClick = { vm.setTab(if (needsGguf) StudioTab.MODELS else StudioTab.SETTINGS) }
+                    ) {
+                        Text(
+                            text = when {
+                                needsAstraKey -> "Add your OpenAI or OpenRouter key in Settings to start GPT-6.3 Astra — or tap Free Cloud above for \$0 models."
+                                needsCloudKey -> "Tap to add a free OpenRouter API key (\$0, no card needed) in Settings."
+                                else -> "Tap to download or import an offline GGUF model in the Models tab."
+                            },
+                            fontSize = 12.sp,
+                            color = StudioColors.Amber,
+                            lineHeight = 18.sp
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
                 }
+
+                val starters = listOf(
+                    "Write a 10-second Meta Muse Video 2 cinematic prompt with dialogue & SFX",
+                    "Architect a clean REST API with auth and rate limiting in Python",
+                    "Explain how quantized GGUF models achieve fast CPU inference on ARM64"
+                )
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     starters.forEach { q ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(StudioColors.SurfaceHigh)
-                                .border(1.dp, StudioColors.Border, RoundedCornerShape(12.dp))
-                                .clickable { inputText = q }
-                                .padding(12.dp)
-                        ) {
-                            Text(q, fontSize = 12.sp, color = StudioColors.TextPrimary, lineHeight = 18.sp)
+                        GlassCard(cornerRadius = 14.dp, onClick = { inputText = q }) {
+                            Text(q, fontSize = 12.sp, color = StudioColors.TextPrimary, lineHeight = 17.sp)
                         }
                     }
                 }
@@ -342,140 +309,136 @@ fun ChatScreen(
         } else {
             LazyColumn(
                 state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentPadding = PaddingValues(12.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(messages, key = { it.id }) { msg ->
-                    ChatBubble(
-                        msg = msg,
-                        strings = strings,
-                        isStreaming = state.isGeneratingChat && msg.id == messages.lastOrNull()?.id && msg.role == MessageRole.ASSISTANT,
-                        onCopy = {
-                            clipboard.setText(AnnotatedString(msg.content))
-                            vm.showToast(strings.copied)
-                        },
-                        onShare = {
-                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, msg.content)
+                    AnimatedVisibility(visible = true, enter = fadeIn() + slideInVertically { 18 }) {
+                        ChatBubbleV2(
+                            msg = msg,
+                            accent = activeAccent,
+                            isStreaming = state.isGeneratingChat && msg.id == messages.lastOrNull()?.id && msg.role == MessageRole.ASSISTANT,
+                            onCopy = {
+                                clipboard.setText(AnnotatedString(msg.content))
+                                vm.showToast("Copied!")
+                            },
+                            onShare = {
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, msg.content)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "Share"))
                             }
-                            context.startActivity(Intent.createChooser(sendIntent, strings.share))
-                        }
-                    )
-                }
-            }
-        }
-
-        // Attached image pill
-        if (attachedImageB64 != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(StudioColors.Surface)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(StudioColors.CyanSoft)
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("📷 ${strings.imageAttached}", fontSize = 11.sp, color = StudioColors.Cyan)
-                        Spacer(Modifier.width(6.dp))
-                        Icon(
-                            Icons.Rounded.Close,
-                            contentDescription = strings.clearImage,
-                            tint = StudioColors.Cyan,
-                            modifier = Modifier
-                                .size(15.dp)
-                                .clickable { attachedImageB64 = null }
                         )
                     }
                 }
             }
         }
 
-        // Input Composer
+        // Image attachment badge
+        if (attachedImageB64 != null) {
+            Row(modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(StudioColors.CyanSoft)
+                        .border(1.dp, StudioColors.Cyan.copy(alpha = 0.5f), RoundedCornerShape(50))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Vision image attached", fontSize = 11.sp, color = StudioColors.Cyan)
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = "Remove",
+                        tint = StudioColors.Cyan,
+                        modifier = Modifier.size(14.dp).clickable { attachedImageB64 = null }
+                    )
+                }
+            }
+        }
+
+        // Floating Glass Composer
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(StudioColors.Surface)
-                .border(0.5.dp, StudioColors.Border)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(StudioColors.GlassHigh)
+                .border(1.dp, StudioColors.GlassBorder, RoundedCornerShape(24.dp))
+                .padding(start = 6.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
             verticalAlignment = Alignment.Bottom
         ) {
             if (state.settings.chatMode != ChatMode.ON_DEVICE) {
-                IconButton(
-                    onClick = { imagePicker.launch("image/*") },
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Icon(
-                        Icons.Rounded.AddPhotoAlternate,
-                        contentDescription = strings.attachImage,
-                        tint = StudioColors.TextSecondary
-                    )
+                IconButton(onClick = { imagePicker.launch("image/*") }, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = "Attach", tint = StudioColors.TextSecondary)
                 }
             }
             OutlinedTextField(
                 value = inputText,
                 onValueChange = { inputText = it },
-                placeholder = { Text(strings.chatPlaceholder, fontSize = 13.sp, color = StudioColors.TextMuted) },
+                placeholder = { Text("Message ${activeModelLabel.take(18)}...", fontSize = 13.sp, color = StudioColors.TextMuted) },
                 modifier = Modifier.weight(1f),
                 maxLines = 5,
-                shape = RoundedCornerShape(18.dp),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = StudioColors.SurfaceHigh,
-                    unfocusedContainerColor = StudioColors.SurfaceHigh,
-                    focusedBorderColor = StudioColors.Cyan.copy(alpha = 0.7f),
-                    unfocusedBorderColor = StudioColors.Border,
+                    focusedBorderColor = Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
                     focusedTextColor = StudioColors.TextPrimary,
                     unfocusedTextColor = StudioColors.TextPrimary
                 )
             )
-            Spacer(Modifier.width(6.dp))
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(42.dp)
                     .clip(CircleShape)
-                    .background(if (state.isGeneratingChat) StudioColors.Rose else StudioColors.Cyan)
+                    .background(if (state.isGeneratingChat) Brush.linearGradient(listOf(StudioColors.Rose, StudioColors.Magenta)) else StudioColors.BrandGradient)
                     .clickable {
-                        if (state.isGeneratingChat) {
-                            vm.stopChatGeneration()
-                        } else {
-                            val toSend = inputText
+                        if (state.isGeneratingChat) vm.stopChatGeneration()
+                        else {
+                            val sendText = inputText
                             val img = attachedImageB64
                             inputText = ""
                             attachedImageB64 = null
-                            vm.sendChatMessage(toSend, img)
+                            vm.sendChatMessage(sendText, img)
                         }
                     },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = if (state.isGeneratingChat) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
-                    contentDescription = if (state.isGeneratingChat) strings.stop else strings.send,
-                    tint = if (state.isGeneratingChat) Color.White else Color(0xFF04121A)
+                    contentDescription = "Send",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }
     }
 
-    // --- Model Picker Sheet ---
+    // Model Picker Bottom Sheet
     if (showModelSheet) {
-        val isLocal = state.settings.chatMode == ChatMode.LOCAL_SERVER
-        val models = if (isLocal) state.localServerModels else state.cloudModels
-        var customModelId by remember {
-            mutableStateOf(if (isLocal) state.settings.localServerModelId else state.settings.cloudModelId)
+        val mode = state.settings.chatMode
+        val models = when (mode) {
+            ChatMode.ASTRA_BYOK -> Catalog.astraModels
+            ChatMode.CLOUD_FREE -> state.cloudModels
+            ChatMode.LOCAL_SERVER -> state.localServerModels
+            ChatMode.ON_DEVICE -> emptyList()
+        }
+        var customId by remember(mode) {
+            mutableStateOf(
+                when (mode) {
+                    ChatMode.ASTRA_BYOK -> state.settings.astraModelId
+                    ChatMode.CLOUD_FREE -> state.settings.cloudModelId
+                    else -> state.settings.localServerModelId
+                }
+            )
         }
         ModalBottomSheet(
             onDismissRequest = { showModelSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = StudioColors.Surface
+            containerColor = StudioColors.Deep
         ) {
             Column(
                 modifier = Modifier
@@ -484,137 +447,106 @@ fun ChatScreen(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(strings.selectModel, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = StudioColors.TextPrimary)
-                    TextButton(
-                        onClick = { vm.refreshRemoteModels(isLocal) },
-                        enabled = !state.isRefreshingModels
-                    ) {
-                        if (state.isRefreshingModels) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = StudioColors.Cyan)
-                        } else {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Select Model", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    if (mode != ChatMode.ASTRA_BYOK) {
+                        TextButton(onClick = { vm.refreshRemoteModels(mode == ChatMode.LOCAL_SERVER) }, enabled = !state.isRefreshingModels) {
+                            if (state.isRefreshingModels) CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                            else Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Refresh", fontSize = 12.sp)
                         }
-                        Spacer(Modifier.width(4.dp))
-                        Text(strings.refreshModels, fontSize = 11.sp)
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = customModelId,
-                        onValueChange = { customModelId = it },
-                        label = { Text(strings.modelIdLabel, fontSize = 11.sp) },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true
-                    )
+                    OutlinedTextField(value = customId, onValueChange = { customId = it }, label = { Text("Custom Model ID") }, modifier = Modifier.weight(1f), singleLine = true)
                     Button(onClick = {
                         vm.updateSettings {
-                            if (isLocal) it.copy(localServerModelId = customModelId.trim())
-                            else it.copy(cloudModelId = customModelId.trim())
+                            when (mode) {
+                                ChatMode.ASTRA_BYOK -> it.copy(astraModelId = customId.trim())
+                                ChatMode.CLOUD_FREE -> it.copy(cloudModelId = customId.trim())
+                                else -> it.copy(localServerModelId = customId.trim())
+                            }
                         }
                         showModelSheet = false
-                    }) {
-                        Text("OK")
-                    }
+                    }) { Text("Set") }
                 }
                 models.forEach { m ->
-                    val active = (if (isLocal) state.settings.localServerModelId else state.settings.cloudModelId) == m.id
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) StudioColors.CyanSoft else StudioColors.SurfaceHigh)
-                            .border(1.dp, if (active) StudioColors.Cyan else StudioColors.Border, RoundedCornerShape(12.dp))
-                            .clickable {
-                                vm.updateSettings {
-                                    if (isLocal) it.copy(localServerModelId = m.id)
-                                    else it.copy(cloudModelId = m.id)
+                    val current = when (mode) {
+                        ChatMode.ASTRA_BYOK -> state.settings.astraModelId
+                        ChatMode.CLOUD_FREE -> state.settings.cloudModelId
+                        else -> state.settings.localServerModelId
+                    }
+                    val active = current == m.id
+                    GlassCard(
+                        cornerRadius = 14.dp,
+                        borderBrush = if (active) StudioColors.CardStroke else Brush.linearGradient(listOf(Color(0x20FFFFFF), Color(0x10FFFFFF))),
+                        containerColor = if (active) StudioColors.CyanSoft else StudioColors.Glass,
+                        onClick = {
+                            vm.updateSettings {
+                                when (mode) {
+                                    ChatMode.ASTRA_BYOK -> it.copy(
+                                        astraModelId = m.id,
+                                        astraBaseUrl = if (m.id.startsWith("openai/") || m.id.startsWith("~openai/")) "https://openrouter.ai/api/v1" else "https://api.openai.com/v1"
+                                    )
+                                    ChatMode.CLOUD_FREE -> it.copy(cloudModelId = m.id)
+                                    else -> it.copy(localServerModelId = m.id)
                                 }
-                                showModelSheet = false
                             }
-                            .padding(12.dp)
+                            showModelSheet = false
+                        }
                     ) {
-                        Text(m.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = StudioColors.TextPrimary)
+                        Text(m.label, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         Text(m.id, fontSize = 11.sp, color = StudioColors.TextMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (m.contextLabel.isNotBlank() || m.badges.isNotEmpty()) {
-                            Spacer(Modifier.height(4.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (m.contextLabel.isNotBlank()) BadgeChip(m.contextLabel, StudioColors.Violet)
-                                m.badges.forEach { b -> BadgeChip(b, if (b == "FREE") StudioColors.Emerald else StudioColors.Cyan) }
-                            }
+                        Spacer(Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (m.contextLabel.isNotBlank()) GlowBadge(m.contextLabel, StudioColors.Violet)
+                            m.badges.forEach { b -> GlowBadge(b, if (b == "FREE") StudioColors.Emerald else StudioColors.Cyan) }
                         }
                     }
                 }
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(26.dp))
             }
         }
     }
 
-    // --- Chat History Sheet ---
+    // History Sheet
     if (showHistorySheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showHistorySheet = false },
-            containerColor = StudioColors.Surface
-        ) {
+        ModalBottomSheet(onDismissRequest = { showHistorySheet = false }, containerColor = StudioColors.Deep) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(strings.chatHistory, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = {
-                        vm.createNewChat()
-                        showHistorySheet = false
-                    }) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Conversations", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    TextButton(onClick = { vm.createNewChat(); showHistorySheet = false }) {
                         Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text(strings.newChat, fontSize = 12.sp)
+                        Text("New")
                     }
                 }
-                if (state.sessions.isEmpty()) {
-                    Text(strings.noChats, color = StudioColors.TextMuted, fontSize = 13.sp)
-                } else {
-                    state.sessions.forEach { sess ->
-                        val active = sess.id == state.activeSessionId
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (active) StudioColors.CyanSoft else StudioColors.SurfaceHigh)
-                                .clickable {
-                                    vm.selectChat(sess.id)
-                                    showHistorySheet = false
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+                state.sessions.forEach { sess ->
+                    GlassCard(
+                        cornerRadius = 14.dp,
+                        containerColor = if (sess.id == state.activeSessionId) StudioColors.CyanSoft else StudioColors.Glass,
+                        onClick = { vm.selectChat(sess.id); showHistorySheet = false }
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(sess.title, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(sess.title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text("${sess.messages.size} messages", fontSize = 11.sp, color = StudioColors.TextMuted)
                             }
-                            IconButton(onClick = { vm.deleteChat(sess.id) }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = strings.delete, tint = StudioColors.Rose, modifier = Modifier.size(18.dp))
+                            IconButton(onClick = { vm.deleteChat(sess.id) }) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = StudioColors.Rose, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
                 }
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(20.dp))
             }
         }
     }
 
-    // --- Parameters Control Sheet ---
+    // Parameters Sheet
     if (showParamsSheet) {
         var sysPrompt by remember(state.settings.systemPrompt) { mutableStateOf(state.settings.systemPrompt) }
         var temp by remember(state.settings.temperature) { mutableStateOf(state.settings.temperature) }
@@ -623,79 +555,39 @@ fun ChatScreen(
         var threads by remember(state.settings.localThreads) { mutableStateOf(state.settings.localThreads.toFloat()) }
         var ctxSize by remember(state.settings.localContextSize) { mutableStateOf(state.settings.localContextSize.toFloat()) }
 
-        ModalBottomSheet(
-            onDismissRequest = { showParamsSheet = false },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = StudioColors.Surface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(strings.parameters, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                Text(strings.systemPrompt, fontSize = 12.sp, color = StudioColors.TextSecondary)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Catalog.systemPromptPresets.forEach { preset ->
-                        FilterChip(
-                            selected = sysPrompt == preset.prompt,
-                            onClick = { sysPrompt = preset.prompt },
-                            label = {
-                                Text(
-                                    if (state.settings.language == AppLanguage.ML) preset.labelMl else preset.labelEn,
-                                    fontSize = 11.sp
-                                )
-                            }
-                        )
+        ModalBottomSheet(onDismissRequest = { showParamsSheet = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = StudioColors.Deep) {
+            Column(modifier = Modifier.fillMaxWidth().padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Inference Controls", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Catalog.systemPromptPresets.forEach { p ->
+                        FilterChip(selected = sysPrompt == p.prompt, onClick = { sysPrompt = p.prompt }, label = { Text(p.label, fontSize = 11.sp) })
                     }
                 }
-                OutlinedTextField(
-                    value = sysPrompt,
-                    onValueChange = { sysPrompt = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 3,
-                    maxLines = 5
-                )
-                ParamSlider("${strings.temperature}: ${"%.2f".format(temp)}", temp, 0f..2f) { temp = it }
-                ParamSlider("${strings.topP}: ${"%.2f".format(topP)}", topP, 0.1f..1f) { topP = it }
-                ParamSlider("${strings.maxTokens}: ${maxTok.toInt()}", maxTok, 128f..4096f) { maxTok = it }
-                ParamSlider("${strings.threads} (GGUF): ${threads.toInt()}", threads, 1f..8f) { threads = it }
-                ParamSlider("${strings.contextSize} (GGUF): ${ctxSize.toInt()}", ctxSize, 512f..8192f) { ctxSize = it }
+                OutlinedTextField(value = sysPrompt, onValueChange = { sysPrompt = it }, label = { Text("System Prompt") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                StudioSlider("Temperature: ${"%.2f".format(temp)}", temp, 0f..2f) { temp = it }
+                StudioSlider("Top-P: ${"%.2f".format(topP)}", topP, 0.1f..1f) { topP = it }
+                StudioSlider("Max Tokens: ${maxTok.toInt()}", maxTok, 128f..4096f) { maxTok = it }
+                StudioSlider("CPU Threads (Offline): ${threads.toInt()}", threads, 1f..8f) { threads = it }
+                StudioSlider("Context Window (Offline): ${ctxSize.toInt()}", ctxSize, 512f..8192f) { ctxSize = it }
                 Button(
                     onClick = {
-                        vm.updateSettings {
-                            it.copy(
-                                systemPrompt = sysPrompt,
-                                temperature = temp,
-                                topP = topP,
-                                maxTokens = maxTok.toInt(),
-                                localThreads = threads.toInt(),
-                                localContextSize = ctxSize.toInt()
-                            )
-                        }
+                        vm.updateSettings { it.copy(systemPrompt = sysPrompt, temperature = temp, topP = topP, maxTokens = maxTok.toInt(), localThreads = threads.toInt(), localContextSize = ctxSize.toInt()) }
                         showParamsSheet = false
-                        vm.showToast(strings.settingsSaved)
+                        vm.showToast("Controls saved")
                     },
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = StudioColors.Cyan, contentColor = Color(0xFF04121A))
-                ) {
-                    Text(strings.saveSettings, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.height(24.dp))
+                ) { Text("Save Controls", fontWeight = FontWeight.Bold) }
+                Spacer(Modifier.height(22.dp))
             }
         }
     }
 }
 
 @Composable
-private fun ChatBubble(
+private fun ChatBubbleV2(
     msg: ChatMessage,
-    strings: UiStrings,
+    accent: Color,
     isStreaming: Boolean,
     onCopy: () -> Unit,
     onShare: () -> Unit
@@ -709,109 +601,65 @@ private fun ChatBubble(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 330.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(if (isUser) Color(0xFF153447) else StudioColors.Surface)
-                .border(
-                    1.dp,
-                    if (isUser) StudioColors.Cyan.copy(alpha = 0.4f) else StudioColors.Border,
-                    RoundedCornerShape(16.dp)
-                )
-                .padding(12.dp)
+                .widthIn(max = 336.dp)
+                .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = if (isUser) 20.dp else 6.dp, bottomEnd = if (isUser) 6.dp else 20.dp))
+                .background(if (isUser) Color(0xFF142D44) else StudioColors.Glass)
+                .border(1.dp, if (isUser) StudioColors.Cyan.copy(alpha = 0.45f) else StudioColors.GlassBorderSubtle, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = if (isUser) 20.dp else 6.dp, bottomEnd = if (isUser) 6.dp else 20.dp))
+                .padding(13.dp)
         ) {
             if (!isUser && msg.modelTag.isNotBlank()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = msg.modelTag.substringAfterLast("/"),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = StudioColors.Cyan
-                    )
-                    msg.tokensPerSec?.let { tps ->
-                        Text(
-                            text = "${"%.1f".format(tps)} tok/s",
-                            fontSize = 10.sp,
-                            color = StudioColors.Emerald
-                        )
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(msg.modelTag.substringAfterLast("/"), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = accent)
+                    msg.tokensPerSec?.let { tps -> GlowBadge("${"%.1f".format(tps)} tok/s", StudioColors.Emerald) }
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(6.dp))
             }
 
             if (msg.thinking.isNotBlank()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RoundedCornerShape(10.dp))
                         .background(StudioColors.VioletSoft)
                         .clickable { showThinking = !showThinking }
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Icon(Icons.Rounded.Psychology, contentDescription = null, tint = StudioColors.Violet, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(strings.thinking, fontSize = 11.sp, color = StudioColors.Violet)
+                        Text("Reasoning Trace", fontSize = 11.sp, color = StudioColors.Violet, fontWeight = FontWeight.SemiBold)
                     }
-                    Icon(
-                        if (showThinking) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = null,
-                        tint = StudioColors.Violet,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    Icon(if (showThinking) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, contentDescription = null, tint = StudioColors.Violet, modifier = Modifier.size(16.dp))
                 }
                 if (showThinking) {
                     SelectionContainer {
-                        Text(
-                            text = msg.thinking,
-                            fontSize = 11.sp,
-                            color = StudioColors.TextSecondary,
-                            fontFamily = FontFamily.Monospace,
-                            modifier = Modifier.padding(vertical = 6.dp)
-                        )
+                        Text(msg.thinking, fontSize = 11.sp, color = StudioColors.TextSecondary, fontFamily = FontFamily.Monospace, modifier = Modifier.padding(top = 6.dp))
                     }
                 }
                 Spacer(Modifier.height(6.dp))
             }
 
             if (msg.content.isEmpty() && isStreaming) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = StudioColors.Cyan)
-                    Text("...", color = StudioColors.TextSecondary, fontSize = 13.sp)
-                }
+                NeuralWaveBars(color = accent, barCount = 5, height = 16.dp)
             } else {
                 SelectionContainer {
-                    Text(
-                        text = msg.content + if (isStreaming) " ▍" else "",
-                        fontSize = 14.sp,
-                        lineHeight = 22.sp,
-                        color = StudioColors.TextPrimary
-                    )
+                    Text(msg.content + if (isStreaming) " ▍" else "", fontSize = 14.sp, lineHeight = 21.sp, color = StudioColors.TextPrimary)
                 }
             }
 
             if (!isUser && msg.content.isNotBlank() && !isStreaming) {
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier.clickable { onCopy() },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = strings.copy, tint = StudioColors.TextMuted, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(3.dp))
-                        Text(strings.copy, fontSize = 10.sp, color = StudioColors.TextMuted)
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(modifier = Modifier.clickable(onClick = onCopy), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = StudioColors.TextMuted, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Copy", fontSize = 10.sp, color = StudioColors.TextMuted)
                     }
-                    Row(
-                        modifier = Modifier.clickable { onShare() },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.Share, contentDescription = strings.share, tint = StudioColors.TextMuted, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(3.dp))
-                        Text(strings.share, fontSize = 10.sp, color = StudioColors.TextMuted)
+                    Row(modifier = Modifier.clickable(onClick = onShare), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Share, contentDescription = "Share", tint = StudioColors.TextMuted, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Share", fontSize = 10.sp, color = StudioColors.TextMuted)
                     }
                 }
             }
@@ -820,29 +668,9 @@ private fun ChatBubble(
 }
 
 @Composable
-fun BadgeChip(text: String, color: Color) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(color.copy(alpha = 0.16f))
-            .padding(horizontal = 6.dp, vertical = 2.dp)
-    ) {
-        Text(text, fontSize = 9.sp, fontWeight = FontWeight.Bold, color = color)
-    }
-}
-
-@Composable
-private fun ParamSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+private fun StudioSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
     Column {
         Text(label, fontSize = 12.sp, color = StudioColors.TextPrimary)
-        Slider(
-            value = value,
-            onValueChange = onChange,
-            valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = StudioColors.Cyan,
-                activeTrackColor = StudioColors.Cyan
-            )
-        )
+        Slider(value = value, onValueChange = onChange, valueRange = range, colors = SliderDefaults.colors(thumbColor = StudioColors.Cyan, activeTrackColor = StudioColors.Cyan))
     }
 }
