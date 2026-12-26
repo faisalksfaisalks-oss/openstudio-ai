@@ -1,0 +1,3 @@
+-keep class dev.ffmpegkit.llama.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**
