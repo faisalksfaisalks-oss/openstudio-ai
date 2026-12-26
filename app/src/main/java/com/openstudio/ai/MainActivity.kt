@@ -103,6 +103,9 @@ fun OpenStudioApp(vm: StudioViewModel = viewModel()) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     }
 
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.material3.LocalContentColor provides StudioColors.TextPrimary
+    ) {
     Box(modifier = Modifier.fillMaxSize()) {
         // Persistent live motion-graphics aurora canvas
         AuroraBackground()
@@ -169,7 +172,7 @@ fun OpenStudioApp(vm: StudioViewModel = viewModel()) {
                                 }
                             )
                     )
-                    Text("v2.0", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = StudioColors.TextPrimary)
+                    Text("v2.0.1", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = StudioColors.TextPrimary)
                 }
             }
 
@@ -198,7 +201,7 @@ fun OpenStudioApp(vm: StudioViewModel = viewModel()) {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 84.dp, start = 16.dp, end = 16.dp)
+                .padding(bottom = 86.dp, start = 16.dp, end = 16.dp)
         ) { data ->
             Snackbar(
                 snackbarData = data,
@@ -220,15 +223,15 @@ fun OpenStudioApp(vm: StudioViewModel = viewModel()) {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
                 .fillMaxWidth()
-                .height(64.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(Color(0xE80C101C))
-                .border(1.dp, StudioColors.CardStroke, RoundedCornerShape(28.dp))
-                .padding(horizontal = 8.dp),
+                .height(66.dp)
+                .clip(RoundedCornerShape(26.dp))
+                .background(Color(0xF50A0E19))
+                .border(1.dp, StudioColors.CardStroke, RoundedCornerShape(26.dp))
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             navItems.forEach { (tab, label, icon) ->
                 val selected = state.activeTab == tab
@@ -241,19 +244,19 @@ fun OpenStudioApp(vm: StudioViewModel = viewModel()) {
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(20.dp))
-                        .background(if (selected) accent.copy(alpha = 0.16f) else Color.Transparent)
+                        .background(if (selected) accent.copy(alpha = 0.20f) else Color.Transparent)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
                         ) { vm.setTab(tab) }
-                        .padding(vertical = 8.dp),
+                        .padding(vertical = 7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = label,
-                        tint = if (selected) accent else StudioColors.TextMuted,
+                        tint = if (selected) accent else StudioColors.TextSecondary,
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(Modifier.height(2.dp))
@@ -261,7 +264,7 @@ fun OpenStudioApp(vm: StudioViewModel = viewModel()) {
                         text = label,
                         fontSize = 10.sp,
                         fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                        color = if (selected) StudioColors.TextPrimary else StudioColors.TextMuted,
+                        color = if (selected) StudioColors.TextPrimary else StudioColors.TextSecondary,
                         maxLines = 1
                     )
                 }
@@ -275,5 +278,6 @@ fun OpenStudioApp(vm: StudioViewModel = viewModel()) {
         ) {
             SplashOverlay(onFinished = { showSplash = false })
         }
+    }
     }
 }

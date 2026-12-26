@@ -98,7 +98,7 @@ fun SettingsScreen(
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
-                Text("Settings", fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Settings", fontSize = 23.sp, fontWeight = FontWeight.ExtraBold, color = StudioColors.TextPrimary)
                 Text("API keys stored strictly on your phone", fontSize = 12.sp, color = StudioColors.TextSecondary)
             }
             TextButton(onClick = { showSecrets = !showSecrets }) {
@@ -109,7 +109,7 @@ fun SettingsScreen(
         // Official Flagship 1: GPT-6.3 Astra
         GlassCard(borderBrush = Brush.linearGradient(listOf(StudioColors.Cyan.copy(alpha = 0.55f), Color(0x16FFFFFF)))) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("GPT-6.3 Astra (OpenAI)", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("GPT-6.3 Astra (OpenAI)", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = StudioColors.TextPrimary)
                 GlowBadge("BYOK", StudioColors.Cyan)
             }
             Spacer(Modifier.height(6.dp))
@@ -131,9 +131,9 @@ fun SettingsScreen(
             OutlinedTextField(value = astraBaseUrl, onValueChange = { astraBaseUrl = it }, label = { Text("Base URL") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = { openUrl("https://platform.openai.com/api-keys") }) {
-                    Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(14.dp), tint = StudioColors.Cyan)
                     Spacer(Modifier.width(4.dp))
-                    Text("Get Key", fontSize = 11.sp)
+                    Text("Get Key", fontSize = 11.sp, color = StudioColors.Cyan)
                 }
                 OutlinedButton(onClick = { saveAll(); vm.testConnection("astra") }) { Text("Test Astra", fontSize = 11.sp) }
             }
@@ -142,7 +142,7 @@ fun SettingsScreen(
         // Official Flagship 2: Meta Muse Video 2
         GlassCard(borderBrush = Brush.linearGradient(listOf(StudioColors.Magenta.copy(alpha = 0.55f), Color(0x16FFFFFF)))) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Meta Muse Video 2", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("Meta Muse Video 2", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = StudioColors.TextPrimary)
                 GlowBadge("BYOK", StudioColors.Magenta)
             }
             Spacer(Modifier.height(4.dp))
@@ -150,7 +150,7 @@ fun SettingsScreen(
             Spacer(Modifier.height(6.dp))
             OutlinedTextField(value = metaApiKey, onValueChange = { metaApiKey = it }, label = { Text("Meta Model API Key") }, modifier = Modifier.fillMaxWidth(), singleLine = true, visualTransformation = pwTransform)
             TextButton(onClick = { openUrl("https://dev.meta.ai/docs/muse-video") }) {
-                Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(14.dp))
+                Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(14.dp), tint = StudioColors.Magenta)
                 Spacer(Modifier.width(4.dp))
                 Text("Meta Developer Docs & Key", fontSize = 11.sp, color = StudioColors.Magenta)
             }
@@ -159,7 +159,7 @@ fun SettingsScreen(
         // Free Cloud Providers
         GlassCard(borderBrush = Brush.linearGradient(listOf(StudioColors.Emerald.copy(alpha = 0.45f), Color(0x16FFFFFF)))) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Free Cloud Open-Weights", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("Free Cloud Open-Weights", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = StudioColors.TextPrimary)
                 GlowBadge("\$0 FREE", StudioColors.Emerald)
             }
             Spacer(Modifier.height(6.dp))
@@ -191,7 +191,7 @@ fun SettingsScreen(
 
         // Local Server & ComfyUI
         GlassCard {
-            Text("Local Servers (Unlimited)", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text("Local Servers (Unlimited)", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = StudioColors.TextPrimary)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 Catalog.localServerPresets.forEach { p ->
